@@ -42,7 +42,9 @@ export interface ApiUserProfile {
   id: string;
   name: string;
   email: string;
-  phoneNumber: string;
+  phoneNumber?: string;
+  phoneVerified?: boolean;
+  emailVerified?: boolean;
   role: string;
   isActive: boolean;
   isDeleted: boolean;
@@ -76,8 +78,6 @@ export function targetExamsFromProfile(profile: ApiUserProfile): ApiTargetExam[]
 
 export interface UpdateUserProfilePayload {
   name?: string;
-  email?: string;
-  phoneNumber?: string;
   bio?: string;
   avatarUrl?: string;
   dateOfBirth?: string;

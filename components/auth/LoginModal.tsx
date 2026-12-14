@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -9,32 +9,14 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { setAuthTokens, getAuthToken, healAuthSessionCookies } from '@/lib/auth';
 import { getSafeRedirectPath } from '@/lib/safeRedirect';
 import GoogleSignInButton from '@/components/auth/GoogleSignInButton';
+import {
+  isOtpCancelled,
+  openOtpWidget,
+  otpErrorMessage,
+} from '@/lib/msg91/otpWidget';
 
 const loginButtonClass =
   'flex h-11 w-full items-center justify-center gap-2.5 rounded-lg border border-neutral-300 bg-white px-4 text-sm font-medium text-neutral-900 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-60';
-
-function isOtpCancelled(error: unknown): boolean {
-  const e =
-    error && typeof error === 'object'
-      ? (error as { closeByUser?: boolean; message?: unknown; type?: unknown })
-      : null;
-  if (e?.closeByUser === true) return true;
-  const rawMsg = typeof e?.message === 'string' ? e.message.toLowerCase() : '';
-  const typeStr = typeof e?.type === 'string' ? e.type.toLowerCase() : '';
-  return rawMsg.includes('cancel') || typeStr.includes('cancel');
-}
-
-function otpErrorMessage(error: unknown): string {
-  const e =
-    error && typeof error === 'object'
-      ? (error as { message?: unknown })
-      : null;
-  const rawMsg = typeof e?.message === 'string' ? e.message.trim() : '';
-  return (
-    rawMsg ||
-    "That code didn’t match or something went wrong. Please try again."
-  );
-}
 
 function apiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
@@ -47,85 +29,69 @@ function resolvePostLoginPath(): string {
   );
 }
 
-declare global {
-  interface Window {
-    initSendOTP: (config: any) => void;
-  }
-}
-
 export default function LoginModal() {
   const router = useRouter();
-  const [isScriptLoaded, setIsScriptLoaded] = useState(false);
+  const [isOpeningOtp, setIsOpeningOtp] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [widgetNotice, setWidgetNotice] = useState<string | null>(null);
-  const scriptRef = useRef<HTMLScriptElement | null>(null);
-  const [showMobileOtp, setShowMobileOtp] = useState(false);
 
-  const getOtpWidgetConfig = (): Parameters<Window['initSendOTP']>[0] => ({
-    widgetId: process.env.NEXT_PUBLIC_MSG91_WIDGET_ID,
-    tokenAuth: process.env.NEXT_PUBLIC_MSG91_TOKEN_AUTH,
-    identifier: '',
-    exposeMethods: false,
-    success: async (data: unknown) => {
-      const payload = data as { message?: string };
-      setWidgetNotice(null);
-      setIsVerifying(true);
+  const completeOtpSignIn = async (accessToken: string) => {
+    setWidgetNotice(null);
+    setIsVerifying(true);
 
-      try {
-        const accessToken = payload?.message;
+    try {
+      const response = await fetch(`${apiBaseUrl()}/api/v1/auth/verify-otp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({ accessToken, client: 'web' }),
+      });
 
-        if (!accessToken) {
-          setWidgetNotice(
-            'We could not finish sign-in from that OTP. Please try again.',
-          );
-          setIsVerifying(false);
-          return;
-        }
-
-        const response = await fetch(`${apiBaseUrl()}/api/v1/auth/verify-otp`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          credentials: 'include',
-          body: JSON.stringify({ accessToken, client: 'web' }),
-        });
-
-        if (!response.ok) {
-          throw new Error('Backend verification failed');
-        }
-
-        const result = await response.json();
-
-        if (result.data?.accessToken) {
-          setAuthTokens(result.data.accessToken, null, result.data.expiresIn);
-          router.replace(resolvePostLoginPath());
-        } else {
-          throw new Error('No access token received from backend');
-        }
-      } catch (error) {
-        console.error('Error during verification:', error);
-        setWidgetNotice(
-          'Something went wrong while completing sign-in. Please try verifying again in a moment.',
-        );
-        setIsVerifying(false);
+      if (!response.ok) {
+        throw new Error('Backend verification failed');
       }
-    },
-    failure: (error: unknown) => {
-      setIsVerifying(false);
-      setShowMobileOtp(false);
-      setWidgetNotice(isOtpCancelled(error) ? null : otpErrorMessage(error));
-    },
-  });
 
-  const mountOtpWidget = () => {
-    if (typeof window.initSendOTP === 'function') {
-      window.initSendOTP(getOtpWidgetConfig());
+      const result = await response.json();
+
+      if (result.data?.accessToken) {
+        setAuthTokens(result.data.accessToken, null, result.data.expiresIn);
+        router.replace(resolvePostLoginPath());
+      } else {
+        throw new Error('No access token received from backend');
+      }
+    } catch (error) {
+      console.error('Error during verification:', error);
+      setWidgetNotice(
+        'Something went wrong while completing sign-in. Please try verifying again in a moment.',
+      );
+      setIsVerifying(false);
     }
   };
 
-  const mountOtpWidgetRef = useRef(mountOtpWidget);
-  mountOtpWidgetRef.current = mountOtpWidget;
+  const continueWithMobile = async () => {
+    setWidgetNotice(null);
+    setIsOpeningOtp(true);
+    try {
+      await openOtpWidget({
+        channel: 'mobile',
+        onToken: (token) => void completeOtpSignIn(token),
+        onError: (error) => {
+          setIsVerifying(false);
+          setWidgetNotice(
+            isOtpCancelled(error) ? null : otpErrorMessage(error),
+          );
+        },
+      });
+    } catch {
+      setWidgetNotice(
+        'We could not open mobile sign-in. Check your connection and try again.',
+      );
+    } finally {
+      setIsOpeningOtp(false);
+    }
+  };
 
   const close = () => {
     router.push('/');
@@ -153,34 +119,6 @@ export default function LoginModal() {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [router]);
-
-  useEffect(() => {
-    if (!showMobileOtp) {
-      return;
-    }
-
-    if (!scriptRef.current) {
-      const script = document.createElement('script');
-      script.src = 'https://verify.msg91.com/otp-provider.js';
-      script.async = true;
-      script.onload = () => {
-        setIsScriptLoaded(true);
-        mountOtpWidgetRef.current();
-      };
-      document.body.appendChild(script);
-      scriptRef.current = script;
-    } else if (typeof window.initSendOTP === 'function') {
-      mountOtpWidgetRef.current();
-    }
-
-    return () => {
-      if (scriptRef.current && document.body.contains(scriptRef.current)) {
-        document.body.removeChild(scriptRef.current);
-        scriptRef.current = null;
-        setIsScriptLoaded(false);
-      }
-    };
-  }, [showMobileOtp]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -252,28 +190,14 @@ export default function LoginModal() {
               />
               <button
                 type="button"
-                onClick={() => {
-                  setWidgetNotice(null);
-                  setShowMobileOtp(true);
-                }}
+                onClick={() => void continueWithMobile()}
+                disabled={isOpeningOtp}
                 className={loginButtonClass}
               >
                 <Phone className="h-4 w-4 text-neutral-700" />
-                Continue with mobile number
+                {isOpeningOtp ? 'Opening…' : 'Continue with mobile number'}
               </button>
             </div>
-
-            {showMobileOtp ? (
-              <div className="mt-4">
-                <div id="msg91-otp-widget">
-                  {!isScriptLoaded && (
-                    <div className="py-3 text-center">
-                      <div className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-teal-500/30 border-t-teal-500" />
-                    </div>
-                  )}
-                </div>
-              </div>
-            ) : null}
 
             <p className="mt-5 text-center text-xs leading-relaxed text-neutral-500">
               By continuing, you agree to our{' '}

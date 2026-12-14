@@ -9,19 +9,21 @@ import {
   type UpdateUserProfilePayload,
 } from '@/lib/api/users';
 import { apiErrorMessage } from '@/lib/api/errors';
+import { realEmail } from '@/lib/contact';
+import ContactField from '@/components/profile/ContactField';
 import TargetExamPicker from '@/components/target-exams/TargetExamPicker';
 import { useTargetExams } from '@/lib/hooks/useTargetExams';
 
 interface Props {
   profile: ApiUserProfile;
   onSave: (updated: ApiUserProfile) => void;
-  onTargetsChange: (updated: ApiUserProfile) => void;
+  /** A change that is already saved, made while the modal stays open. */
+  onProfileChange: (updated: ApiUserProfile) => void;
   onClose: () => void;
 }
 
 interface FormState {
   name: string;
-  email: string;
   bio: string;
   city: string;
   state: string;
@@ -33,12 +35,11 @@ const BIO_MAX = 500;
 export default function ProfileEditModal({
   profile,
   onSave,
-  onTargetsChange,
+  onProfileChange,
   onClose,
 }: Props) {
   const [form, setForm] = useState<FormState>({
     name: profile.name ?? '',
-    email: profile.email ?? '',
     bio: profile.bio ?? '',
     city: profile.location?.city ?? '',
     state: profile.location?.state ?? '',
@@ -56,7 +57,6 @@ export default function ProfileEditModal({
   const buildPayload = (): UpdateUserProfilePayload => {
     const trimmed = {
       name: form.name.trim(),
-      email: form.email.trim(),
       bio: form.bio.trim(),
       city: form.city.trim(),
       state: form.state.trim(),
@@ -67,9 +67,6 @@ export default function ProfileEditModal({
 
     if (trimmed.name && trimmed.name !== (profile.name ?? '')) {
       payload.name = trimmed.name;
-    }
-    if (trimmed.email !== (profile.email ?? '')) {
-      payload.email = trimmed.email;
     }
     if (trimmed.bio !== (profile.bio ?? '')) {
       payload.bio = trimmed.bio;
@@ -97,9 +94,6 @@ export default function ProfileEditModal({
 
   const validate = (): string | null => {
     if (!form.name.trim()) return 'Full name is required.';
-    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-      return 'Please enter a valid email address.';
-    }
     return null;
   };
 
@@ -172,33 +166,19 @@ export default function ProfileEditModal({
             />
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">
-              Phone Number
-            </label>
-            <input
-              type="tel"
-              value={profile.phoneNumber ?? ''}
-              readOnly
-              disabled
-              className="w-full px-4 py-2.5 border border-gray-100 rounded-xl text-sm bg-gray-50 text-gray-500 cursor-not-allowed"
-              aria-readonly="true"
-            />
-            <p className="text-xs text-gray-400 mt-1">Phone number cannot be changed here.</p>
-          </div>
+          <ContactField
+            channel="mobile"
+            value={profile.phoneNumber}
+            verified={profile.phoneVerified === true}
+            onVerified={onProfileChange}
+          />
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">
-              Email Address
-            </label>
-            <input
-              type="email"
-              value={form.email}
-              onChange={(e) => set('email', e.target.value)}
-              className="w-full px-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent text-sm bg-gray-50 focus:bg-white transition-all"
-              placeholder="your@email.com"
-            />
-          </div>
+          <ContactField
+            channel="email"
+            value={realEmail(profile.email)}
+            verified={profile.emailVerified === true}
+            onVerified={onProfileChange}
+          />
 
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">
@@ -303,7 +283,7 @@ export default function ProfileEditModal({
         selected={targetExams}
         onSave={async (next) => {
           const updatedTargets = await replace(next);
-          onTargetsChange({
+          onProfileChange({
             ...profile,
             targetExams: updatedTargets,
             targetExam: updatedTargets[0] ?? undefined,
