@@ -97,7 +97,7 @@ export default function ProfileView() {
             applyFromProfile(updated);
             setIsEditing(false);
           }}
-          onTargetsChange={(updated) => {
+          onProfileChange={(updated) => {
             setProfile(updated);
             applyFromProfile(updated);
           }}

@@ -8,6 +8,7 @@ import {
   targetExamsFromProfile,
   type ApiUserProfile,
 } from '@/lib/api/users';
+import { realEmail } from '@/lib/contact';
 
 interface Props {
   profile: ApiUserProfile;
@@ -16,6 +17,7 @@ interface Props {
 
 export default function ProfileHeader({ profile, onEdit }: Props) {
   const initials = getInitials(profile.name);
+  const email = realEmail(profile.email);
   const location = formatLocation(profile.location);
   const joinedDate = formatJoinedDate(profile.createdAt);
   const targetExams = targetExamsFromProfile(profile);
@@ -92,10 +94,10 @@ export default function ProfileHeader({ profile, onEdit }: Props) {
                 <span>{profile.phoneNumber}</span>
               </div>
             )}
-            {profile.email && (
+            {email && (
               <div className="flex items-center gap-1.5 text-sm text-gray-500">
                 <Mail className="w-4 h-4 text-teal-400" />
-                <span>{profile.email}</span>
+                <span>{email}</span>
               </div>
             )}
             {location && (
