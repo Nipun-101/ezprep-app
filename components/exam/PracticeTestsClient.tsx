@@ -22,7 +22,6 @@ const LIMIT = 20;
 
 export default function PracticeTestsClient({ examId }: PracticeTestsClientProps) {
   const { exam } = useExamPage();
-  const { startingTestId, startError, start, resume } = useLaunchAttempt();
   const [practiceTests, setPracticeTests] = useState<ApiMockTest[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [filtering, setFiltering] = useState(false);
@@ -68,6 +67,25 @@ export default function PracticeTestsClient({ examId }: PracticeTestsClientProps
       .catch(() => setError('Failed to load tests. Please try again.'))
       .finally(() => setFiltering(false));
   };
+
+  // Re-read the current page without a spinner when a launch failed because it was stale
+  const refreshSilently = () => {
+    getMockTestsByExam(examId, {
+      limit: LIMIT,
+      page,
+      ...(search ? { search } : {}),
+      ...(subjectId ? { subjectId } : {}),
+    })
+      .then((res) => {
+        setPracticeTests(res.data);
+        setPagination(res.pagination);
+      })
+      .catch(() => {});
+  };
+
+  const { startingTestId, startError, start, resume } = useLaunchAttempt({
+    onStale: refreshSilently,
+  });
 
   useEffect(() => {
     getMockTestsByExam(examId, { limit: LIMIT, page: 1 })

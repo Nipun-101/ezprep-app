@@ -93,6 +93,30 @@ function formatDuration(totalSeconds: number): string {
   return `${mins}m ${secs.toString().padStart(2, '0')}s`;
 }
 
+function errorCode(err: unknown): string | undefined {
+  return (err as { response?: { data?: { details?: { code?: string } } } })?.response?.data
+    ?.details?.code;
+}
+
+function errorMessage(err: unknown): string {
+  const message = (err as { response?: { data?: { message?: unknown } } })?.response?.data?.message;
+  return typeof message === 'string' ? message : '';
+}
+
+/** The server says the timer is already over: the paper must be submitted, not paused. */
+function isTimeExpiredError(err: unknown): boolean {
+  return (
+    errorCode(err) === 'ATTEMPT_TIME_EXPIRED' ||
+    (!errorCode(err) && /already expired/i.test(errorMessage(err)))
+  );
+}
+
+/** The attempt was closed elsewhere (another tab, auto-expiry): its result is ready. */
+function isAttemptClosedError(err: unknown): boolean {
+  const code = errorCode(err);
+  return code === 'ATTEMPT_EXPIRED' || code === 'ATTEMPT_NOT_RESUMABLE';
+}
+
 export default function MockTestRunner({
   attemptId,
   mockTestData: initialMockTestData,
@@ -206,12 +230,18 @@ export default function MockTestRunner({
     });
   }, [currentQuestionIndex]);
 
-  // Hard close / refresh guard — uses keepalive fetch so the auth token can be sent
+  // Leaving the page: `beforeunload` only asks for confirmation, because the user
+  // can still pick "Stay". The server clock is paused on `pagehide`, which fires
+  // only once the page is really going away. Uses a keepalive fetch so the auth
+  // token can be sent.
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (!isActiveRef.current) return;
       e.preventDefault();
       e.returnValue = '';
+    };
+    const handlePageHide = () => {
+      if (!isActiveRef.current) return;
       const token = getAuthToken();
       const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? '';
       fetch(`${apiUrl}/api/v1/mock-test-attempts/${attemptId}/pause`, {
@@ -226,8 +256,19 @@ export default function MockTestRunner({
       // The server clock is now frozen, so the cached payload is stale
       clearCachedAttempt(attemptId);
     };
+    // A page restored from the back/forward cache was paused by `pagehide` but
+    // still shows a running test: reload so the server state is read again.
+    const handlePageShow = (e: PageTransitionEvent) => {
+      if (e.persisted && isActiveRef.current) window.location.reload();
+    };
     window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pageshow', handlePageShow);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pageshow', handlePageShow);
+    };
   }, [attemptId]);
 
   // Back-button trap — push a dummy history entry so pressing back hits it first,
@@ -346,6 +387,8 @@ export default function MockTestRunner({
       clearCachedAttempt(attemptId);
     } catch (err) {
       console.error('Failed to pause', err);
+      // Out of time: the paper has to be handed in rather than paused
+      if (isTimeExpiredError(err)) handleTimeUp();
     } finally {
       setIsPausing(false);
     }
@@ -416,13 +459,11 @@ export default function MockTestRunner({
     setIsSubmitting(true);
     setCompletingLabel(lastSession ? 'Submitting your test' : 'Starting next section');
     setSubmitError(null);
+    // The section being finished; sent with every call so a retry cannot skip one
+    const sessionIndex = mockTestData.currentSessionIndex ?? 0;
     try {
-      if (isPaused) {
-        // Sections can only be completed while running; adopt the server clock
-        // that comes back with the resume so the next timer starts correct.
-        applyResumePayload(await resumeAttempt(attemptId));
-      }
-      const result = await completeSession(attemptId);
+      // A paused section is completed as is; the server does not need a resume
+      const result = await completeSession(attemptId, sessionIndex);
       if (result.paperCompleted) {
         if (!result.results) {
           throw new Error('Paper completed without results');
@@ -443,7 +484,7 @@ export default function MockTestRunner({
         const idx = resumed.mockTestData.currentSessionIndex ?? resumed.currentSessionIndex ?? 0;
         const session = resumed.mockTestData.sessions?.[idx] ?? resumed.sessions?.[idx];
         if (session && (session.status === 'IN_PROGRESS' || session.status === 'PAUSED')) {
-          const retry = await completeSession(attemptId);
+          const retry = await completeSession(attemptId, sessionIndex);
           if (retry.paperCompleted && retry.results) {
             isActiveRef.current = false;
             clearCachedAttempt(attemptId);
@@ -459,6 +500,13 @@ export default function MockTestRunner({
         applyResumePayload(resumed);
         setIsSubmitting(false);
       } catch (retryErr: any) {
+        if (isAttemptClosedError(retryErr)) {
+          // Already finished (e.g. the last section timed out): show the result
+          isActiveRef.current = false;
+          clearCachedAttempt(attemptId);
+          router.replace(`/dashboard/attempt/${attemptId}/result`);
+          return;
+        }
         setSubmitError(
           retryErr?.response?.data?.message ||
             err?.response?.data?.message ||
@@ -492,6 +540,13 @@ export default function MockTestRunner({
       clearCachedAttempt(attemptId);
       router.push(exitHref);
     } catch (err: any) {
+      if (isTimeExpiredError(err)) {
+        // Out of time: hand the paper in instead of leaving it running
+        setShowExitDialog(false);
+        setIsExitPausing(false);
+        handleTimeUp();
+        return;
+      }
       setExitError(err?.response?.data?.message || 'Could not save your progress. Please try again.');
       setIsExitPausing(false);
     }

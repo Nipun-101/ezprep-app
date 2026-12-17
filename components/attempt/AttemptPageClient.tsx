@@ -8,7 +8,7 @@ import {
   getMockTestAttempt,
   SubmitAttemptResult,
 } from '@/lib/api/attempts';
-import { readCachedAttempt, clearCachedAttempt } from '@/lib/attempt-storage';
+import { readCachedAttemptWithClock, clearCachedAttempt } from '@/lib/attempt-storage';
 import { computeAttemptSecondsLeft } from '@/lib/attempt-sessions';
 import { loadMathpix } from './MathpixBoundary';
 import MockTestRunner from './MockTestRunner';
@@ -60,10 +60,10 @@ export default function AttemptPageClient({ attemptId }: AttemptPageClientProps)
 
         // Offline or a flaky network: fall back to the payload we launched with
         // so an in-flight test is not lost.
-        const cached = readCachedAttempt(attemptId);
+        const cached = readCachedAttemptWithClock(attemptId);
         if (cached) {
-          setAttemptData(cached);
-          setInitialSeconds(computeAttemptSecondsLeft(cached));
+          setAttemptData(cached.data);
+          setInitialSeconds(cached.secondsLeft);
           setLoading(false);
           return;
         }

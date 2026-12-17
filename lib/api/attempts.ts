@@ -205,9 +205,17 @@ export interface CompleteSessionResult {
   results?: SubmitAttemptResult;
 }
 
-export async function completeSession(attemptId: string): Promise<CompleteSessionResult> {
+/**
+ * `sessionIndex` is the section being finished. The server refuses to advance
+ * past it, so a retried call can never skip a section.
+ */
+export async function completeSession(
+  attemptId: string,
+  sessionIndex?: number
+): Promise<CompleteSessionResult> {
   const response = await apiClient.post<{ message: string; data: CompleteSessionResult }>(
-    `/api/v1/mock-test-attempts/${attemptId}/sessions/complete`
+    `/api/v1/mock-test-attempts/${attemptId}/sessions/complete`,
+    sessionIndex === undefined ? undefined : { sessionIndex }
   );
   return response.data.data;
 }
