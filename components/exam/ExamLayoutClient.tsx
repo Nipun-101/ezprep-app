@@ -15,7 +15,7 @@ function examReturnPath(from: string | null): {
   label: string;
 } {
   if (from === 'state-psc') {
-    return { href: '/dashboard/state-psc', label: 'Back to State PSC' };
+    return { href: '/dashboard/state-psc', label: 'Back to State Exams' };
   }
   return { href: '/dashboard', label: 'Back to Dashboard' };
 }

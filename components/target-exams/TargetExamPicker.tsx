@@ -67,7 +67,7 @@ export default function TargetExamPicker({
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
-    // Load central + default state PSC so the picker can select either jurisdiction.
+    // Load central + default state Exams so the picker can select either jurisdiction.
     Promise.all([
       getExamsByCategory(),
       getExamsByCategory({
