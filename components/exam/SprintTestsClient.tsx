@@ -16,7 +16,6 @@ interface SprintTestsClientProps {
 const LIMIT = 12;
 
 export default function SprintTestsClient({ examId }: SprintTestsClientProps) {
-  const { startingTestId, startError, start, resume } = useLaunchAttempt();
   const [tests, setTests] = useState<ApiSprintTest[]>([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState<MockTestsPagination | null>(null);
@@ -34,6 +33,20 @@ export default function SprintTestsClient({ examId }: SprintTestsClientProps) {
       .catch(() => setError('Failed to load sprint tests. Please try again.'))
       .finally(() => setLoading(false));
   };
+
+  // Re-read the list without a spinner when a launch failed because it was stale
+  const refreshSilently = () => {
+    getSprintTests({ examId, page, limit: LIMIT })
+      .then((res) => {
+        setTests(res.data);
+        setPagination(res.pagination);
+      })
+      .catch(() => {});
+  };
+
+  const { startingTestId, startError, start, resume } = useLaunchAttempt({
+    onStale: refreshSilently,
+  });
 
   useEffect(() => {
     setPage(1);
