@@ -9,6 +9,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog';
+import AndroidAppLink from '@/components/android/AndroidAppLink';
 import { submitFeedback, SubmitFeedbackPayload } from '@/lib/api/feedback';
 
 const SUPPORT_EMAIL = 'support@ezprep.in';
@@ -122,6 +123,7 @@ export default function SupportSection() {
             <LifeBuoy className="h-4 w-4 shrink-0 text-gray-400" />
             Share feedback
           </button>
+          <AndroidAppLink />
         </div>
       </div>
 
