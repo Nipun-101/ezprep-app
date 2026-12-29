@@ -1,5 +1,7 @@
 import Image from 'next/image';
 import { Youtube, Twitter, Linkedin, Send, Mail, Phone, MapPin } from 'lucide-react';
+import { PlayStoreIcon } from '@/components/android/AndroidIcons';
+import { PLAY_STORE_URL } from '@/lib/android-app';
 
 const SUPPORT_EMAIL = 'support@ezprep.in';
 const CONTACT_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('EzPrep Support Request')}&body=${encodeURIComponent('Hi EzPrep team,\n\n')}`;
@@ -40,6 +42,7 @@ const socials = [
   { icon: Send, label: 'Telegram', href: 'https://t.me/ezprep', hoverColor: 'hover:text-sky-400' },
   { icon: Twitter, label: 'Twitter / X', href: '#', hoverColor: 'hover:text-slate-300' },
   { icon: Linkedin, label: 'LinkedIn', href: '#', hoverColor: 'hover:text-blue-400' },
+  { icon: PlayStoreIcon, label: 'Ez Prep on Google Play', href: PLAY_STORE_URL, hoverColor: 'hover:text-emerald-400' },
 ];
 
 export default function Footer() {
